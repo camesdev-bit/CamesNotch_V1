@@ -315,6 +315,36 @@ jobs:
            }
           }
           CAMES_EOF
+          cat > '/tmp/BlockStub.kt' <<'CAMES_EOF'
+          package id.cames.notch
+
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Context
+
+          object BlockHelper {
+
+           @Volatile
+           var running = false
+
+           fun attach(s: AccessibilityService) {
+           }
+
+           fun detach() {
+           }
+
+           fun toggleNow() {
+           }
+
+           fun start() {
+           }
+
+           fun stop(msg: Boolean = true) {
+           }
+
+           fun onForeground(c: Context, pkg: String) {
+           }
+          }
+          CAMES_EOF
           mkdir -p 'app/src/main/java/id/cames/notch'
           cat > 'app/src/main/java/id/cames/notch/Demo.kt' <<'CAMES_EOF'
           package id.cames.notch
@@ -1197,6 +1227,15 @@ jobs:
             scBox = box
             root.addView(box)
             refreshShortcuts()
+            root.addView(label("Pembantu game blok (otomatis)", 14f, true, Color.parseColor("#222222")))
+            root.addView(featureRow("block", "Bantu game blok otomatis saat game dibuka", false))
+            root.addView(button("Pilih aplikasi game blok") {
+             pickApp { pkg ->
+              getSharedPreferences("notch", Context.MODE_PRIVATE).edit().putString("block_pkg", pkg).apply()
+              Toast.makeText(this, "Tersimpan: " + pkg, Toast.LENGTH_SHORT).show()
+             }
+            })
+            root.addView(button("Mulai atau berhenti sekarang") { BlockHelper.toggleNow() })
             root.addView(featureRow("photo", "Pencari foto aktif (atur gesturnya di bawah)", true))
             root.addView(button("Izinkan akses foto dan pindai galeri") {
              if (PhotoIndex.hasPermission(this)) {
@@ -1486,7 +1525,7 @@ jobs:
             val open: PendingIntent?
            )
 
-           private class Act(val type: Int, val left: Mini, val right: Mini, val row: Row)
+           private class PAct(val type: Int, val left: Mini, val right: Mini, val row: Row)
 
            private class Item(
             val title: String,
@@ -1553,6 +1592,7 @@ jobs:
            fun attachA11y(s: AccessibilityService) {
             a11y = s
             wm = s.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            BlockHelper.attach(s)
             val f = IntentFilter()
             f.addAction(Intent.ACTION_POWER_CONNECTED)
             f.addAction(Intent.ACTION_POWER_DISCONNECTED)
@@ -1569,6 +1609,7 @@ jobs:
            }
 
            fun detachA11y() {
+            BlockHelper.detach()
             val s = a11y
             h.removeCallbacks(scanRun)
             removeView()
@@ -2006,6 +2047,7 @@ jobs:
                ), 3500L, null
               )
               "ai" -> ask(a.arg)
+              "blok" -> BlockHelper.toggleNow()
               "wifi" -> launch(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
               else -> {
               }
@@ -2098,8 +2140,8 @@ jobs:
             return UiState(Kind.IDLE)
            }
 
-           private fun acts(): List<Act> {
-            val list = ArrayList<Act>()
+           private fun acts(): List<PAct> {
+            val list = ArrayList<PAct>()
             val m = media
             val cx0 = a11y
             val musicOk = cx0 == null || Prefs.on(cx0, "music")
@@ -2109,7 +2151,7 @@ jobs:
              val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Musik"
              val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
              list.add(
-              Act(
+              PAct(
                0,
                Mini(Mini.ART, bmp = bmp, color = CORAL),
                Mini(Mini.BARS),
@@ -2122,7 +2164,7 @@ jobs:
              val t = fmtSec(rem)
              val fr = if (ownTimerEnd > System.currentTimeMillis() && ownTimerTotal > 0L) rem.toFloat() / ownTimerTotal.toFloat() else -1f
              list.add(
-              Act(
+              PAct(
                1,
                Mini(Mini.RING, color = ORANGE, frac = fr),
                Mini(Mini.TEXT, t, color = ORANGE),
@@ -2133,7 +2175,7 @@ jobs:
             if (swRunning) {
              val t = fmtSec(swElapsed() / 1000L)
              list.add(
-              Act(
+              PAct(
                2,
                Mini(Mini.RING, color = TEAL, frac = 1f),
                Mini(Mini.TEXT, t, color = TEAL),
@@ -3033,7 +3075,11 @@ jobs:
             if (p.contains("systemui") || p.contains("inputmethod") || p.contains("keyboard") || p == "id.cames.notch") return
             val prevFg = fgPkg
             fgPkg = p
-            if (prevFg != p) fireShortcuts("app", p)
+            if (prevFg != p) {
+             fireShortcuts("app", p)
+             val bc = a11y
+             if (bc != null) BlockHelper.onForeground(bc, p)
+            }
             kickScan()
            }
 
@@ -5230,10 +5276,11 @@ jobs:
             "Ke layar utama",
             "Buka bayangan notifikasi",
             "Buka setelan WiFi",
-            "Tunggu beberapa detik"
+            "Tunggu beberapa detik",
+            "Bantu game blok (nyala atau mati)"
            )
            val ACT_KEYS: Array<String> = arrayOf(
-            "app", "torch_on", "torch_off", "shot", "lock", "vol", "vib", "url", "msg", "ai", "home", "shade", "wifi", "wait"
+            "app", "torch_on", "torch_off", "shot", "lock", "vol", "vib", "url", "msg", "ai", "home", "shade", "wifi", "wait", "blok"
            )
 
            fun trigLabel(key: String): String {
@@ -6191,6 +6238,529 @@ jobs:
           }
           CAMES_EOF
 
+          cat > 'app/src/main/java/id/cames/notch/BlockHelper.kt' <<'CAMES_EOF'
+          package id.cames.notch
+
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Context
+          import android.graphics.Bitmap
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.graphics.PixelFormat
+          import android.graphics.RectF
+          import android.graphics.Typeface
+          import android.os.Build
+          import android.os.Handler
+          import android.os.Looper
+          import android.view.Display
+          import android.view.Gravity
+          import android.view.View
+          import android.view.WindowManager
+          import android.widget.Toast
+          import java.util.concurrent.Executors
+          import kotlin.math.abs
+          import kotlin.math.max
+          import kotlin.math.min
+          import kotlin.math.roundToInt
+
+          class BlkStep(val slot: Int, val r: Int, val c: Int, val mask: Long)
+
+          class BlkFrame(
+           val board: Long,
+           val pieces: List<List<Pair<Int, Int>>?>,
+           val left: Float,
+           val top: Float,
+           val cs: Float
+          ) {
+           val key: String = board.toString() + "|" + pieces.joinToString("|") { p ->
+            if (p == null) "-" else p.joinToString(",") { q -> q.first.toString() + q.second.toString() }
+           }
+          }
+
+          class BlkOverlay(ctx: Context) : View(ctx) {
+
+           var steps: List<BlkStep> = emptyList()
+           var gx = 0f
+           var gy = 0f
+           var csz = 0f
+
+           private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+           private val loc = IntArray(2)
+           private val cols = intArrayOf(Color.rgb(255, 159, 10), Color.rgb(48, 209, 255), Color.rgb(255, 55, 140))
+
+           override fun onDraw(c: Canvas) {
+            if (csz <= 0f) return
+            getLocationOnScreen(loc)
+            c.translate(-loc[0].toFloat(), -loc[1].toFloat())
+            val d = resources.displayMetrics.density
+            val sw = max(3f * d, csz * 0.08f)
+            for (k in steps.indices) {
+             val s = steps[k]
+             val col = cols[k % 3]
+             p.style = Paint.Style.STROKE
+             p.strokeWidth = sw
+             p.color = col
+             val ins = sw / 2f + csz * 0.04f
+             for (i in 0..63) {
+              if (((s.mask ushr i) and 1L) == 0L) continue
+              val l = gx + (i % 8) * csz
+              val t = gy + (i / 8) * csz
+              c.drawRoundRect(RectF(l + ins, t + ins, l + csz - ins, t + csz - ins), csz * 0.14f, csz * 0.14f, p)
+             }
+             val first = java.lang.Long.numberOfTrailingZeros(s.mask)
+             val bx = gx + (first % 8) * csz + csz * 0.22f
+             val by = gy + (first / 8) * csz + csz * 0.22f
+             p.style = Paint.Style.FILL
+             p.color = col
+             c.drawCircle(bx, by, csz * 0.17f, p)
+             p.color = Color.BLACK
+             p.textAlign = Paint.Align.CENTER
+             p.typeface = Typeface.DEFAULT_BOLD
+             p.textSize = csz * 0.22f
+             c.drawText((k + 1).toString(), bx, by + csz * 0.08f, p)
+            }
+           }
+          }
+
+          object BlockHelper {
+
+           private class Cand(val r: Int, val c: Int, val mask: Long, val nb: Long, val n: Int, val e: Double)
+
+           private class Res(val score: Double, val steps: List<BlkStep>)
+
+           private const val NOT_COL7 = 0x7F7F7F7F7F7F7F7FL
+           private const val LOW56 = 0x00FFFFFFFFFFFFFFL
+
+           private val ROWS = LongArray(8) { 0xFFL shl (8 * it) }
+           private val COLS = LongArray(8) { c ->
+            var m = 0L
+            for (k in 0..7) m = m or (1L shl (8 * k + c))
+            m
+           }
+
+           private val h = Handler(Looper.getMainLooper())
+           private val exec = Executors.newSingleThreadExecutor()
+           private var svc: AccessibilityService? = null
+           private var wm: WindowManager? = null
+           private var overlay: BlkOverlay? = null
+           private var busy = false
+           private var lastKey = ""
+           private var stable = 0
+           private var shownKey = ""
+
+           @Volatile
+           var running = false
+
+           fun attach(s: AccessibilityService) {
+            svc = s
+           }
+
+           fun detach() {
+            stop(false)
+            svc = null
+           }
+
+           fun toggleNow() {
+            if (running) stop(true) else start()
+           }
+
+           fun start() {
+            val s = svc ?: return
+            if (running) return
+            if (Build.VERSION.SDK_INT < 30) {
+             Toast.makeText(s, "Pembantu blok butuh Android 11 ke atas.", Toast.LENGTH_SHORT).show()
+             return
+            }
+            running = true
+            busy = false
+            lastKey = ""
+            stable = 0
+            shownKey = ""
+            Toast.makeText(s, "Pembantu blok aktif", Toast.LENGTH_SHORT).show()
+            h.post(loop)
+           }
+
+           fun stop(msg: Boolean = true) {
+            val was = running
+            running = false
+            h.removeCallbacks(loop)
+            hideOverlay()
+            val s = svc
+            if (msg && was && s != null) Toast.makeText(s, "Pembantu blok mati", Toast.LENGTH_SHORT).show()
+           }
+
+           fun onForeground(c: Context, pkg: String) {
+            if (!Prefs.on(c, "block", false)) return
+            val target = c.getSharedPreferences("notch", Context.MODE_PRIVATE).getString("block_pkg", "") ?: ""
+            if (target.isEmpty()) return
+            if (pkg.equals(target, true)) {
+             start()
+            } else if (running) {
+             stop(false)
+            }
+           }
+
+           private val loop = object : Runnable {
+            override fun run() {
+             if (!running) return
+             grab()
+             h.postDelayed(this, 900L)
+            }
+           }
+
+           private fun grab() {
+            val s = svc ?: return
+            if (busy) return
+            busy = true
+            try {
+             s.takeScreenshot(Display.DEFAULT_DISPLAY, exec, object : AccessibilityService.TakeScreenshotCallback {
+              override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+               var fr: BlkFrame? = null
+               try {
+                val hb = result.hardwareBuffer
+                val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
+                if (hw != null) {
+                 val soft = hw.copy(Bitmap.Config.ARGB_8888, false)
+                 hw.recycle()
+                 if (soft != null) {
+                  fr = analyze(soft)
+                  soft.recycle()
+                 }
+                }
+                hb.close()
+               } catch (e: Throwable) {
+               }
+               val f = fr
+               h.post {
+                busy = false
+                onFrame(f)
+               }
+              }
+
+              override fun onFailure(errorCode: Int) {
+               h.post { busy = false }
+              }
+             })
+            } catch (e: Throwable) {
+             busy = false
+            }
+           }
+
+           private fun onFrame(f: BlkFrame?) {
+            if (!running) return
+            if (f == null) {
+             lastKey = ""
+             stable = 0
+             if (shownKey.isNotEmpty()) {
+              shownKey = ""
+              hideOverlay()
+             }
+             return
+            }
+            if (f.key == lastKey) {
+             stable++
+            } else {
+             lastKey = f.key
+             stable = 1
+             if (shownKey.isNotEmpty()) {
+              shownKey = ""
+              hideOverlay()
+             }
+            }
+            if (stable >= 2 && f.key != shownKey) {
+             shownKey = f.key
+             val plan = solve(f.board, f.pieces)
+             if (plan.isEmpty()) hideOverlay() else showOverlay(plan, f)
+            }
+           }
+
+           private fun showOverlay(plan: List<BlkStep>, f: BlkFrame) {
+            val s = svc ?: return
+            var v = overlay
+            if (v == null) {
+             val m = s.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+             val nv = BlkOverlay(s)
+             val lp = WindowManager.LayoutParams(
+              WindowManager.LayoutParams.MATCH_PARENT,
+              WindowManager.LayoutParams.MATCH_PARENT,
+              WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+              PixelFormat.TRANSLUCENT
+             )
+             lp.gravity = Gravity.TOP or Gravity.START
+             if (Build.VERSION.SDK_INT >= 28) {
+              lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+             }
+             try {
+              m.addView(nv, lp)
+             } catch (e: Exception) {
+              return
+             }
+             overlay = nv
+             wm = m
+             v = nv
+            }
+            v.steps = plan
+            v.gx = f.left
+            v.gy = f.top
+            v.csz = f.cs
+            v.invalidate()
+           }
+
+           private fun hideOverlay() {
+            val v = overlay
+            if (v != null) {
+             try {
+              wm?.removeView(v)
+             } catch (e: Exception) {
+             }
+            }
+            overlay = null
+           }
+
+           private fun dist(p: Int, q: Int): Int {
+            return abs(Color.red(p) - Color.red(q)) + abs(Color.green(p) - Color.green(q)) + abs(Color.blue(p) - Color.blue(q))
+           }
+
+           private fun cls(p: Int, bg: Int): Int {
+            val mx = max(Color.red(p), max(Color.green(p), Color.blue(p)))
+            if (mx < 80) return 1
+            if (dist(p, bg) > 85) return 2
+            return 0
+           }
+
+           private fun analyze(bmp: Bitmap): BlkFrame? {
+            val w = bmp.width
+            val hh = bmp.height
+            if (w > hh) return null
+            val bg = bmp.getPixel((w * 0.02f).toInt(), (hh * 0.13f).toInt())
+            var cs = w / 9f
+            var left = w / 18f
+
+            var top = -1f
+            var y = (hh * 0.15f).toInt()
+            val yEnd = (hh * 0.6f).toInt()
+            while (y < yEnd) {
+             var n = 0
+             for (i in 0..7) {
+              val x = (left + (i + 0.5f) * cs).toInt().coerceIn(0, w - 1)
+              if (cls(bmp.getPixel(x, y), bg) != 0) n++
+             }
+             if (n >= 7) {
+              top = y.toFloat()
+              break
+             }
+             y += 2
+            }
+            if (top < 0f) return null
+
+            val yc = (top + cs * 0.5f).toInt().coerceIn(0, hh - 1)
+            var l0 = -1
+            var r0 = -1
+            for (x in 0 until w) {
+             if (cls(bmp.getPixel(x, yc), bg) != 0) {
+              if (l0 < 0) l0 = x
+              r0 = x
+             }
+            }
+            if (l0 >= 0 && (r0 - l0) > w * 0.75f && (r0 - l0) < w * 0.97f) {
+             cs = (r0 - l0 + 1) / 8f
+             left = l0.toFloat()
+            }
+            if (top + 8f * cs > hh * 0.92f) return null
+
+            var board = 0L
+            var unclear = 0
+            for (r in 0..7) {
+             for (c in 0..7) {
+              val x = (left + (c + 0.5f) * cs).toInt().coerceIn(0, w - 1)
+              val yy = (top + (r + 0.5f) * cs).toInt().coerceIn(0, hh - 1)
+              val k = cls(bmp.getPixel(x, yy), bg)
+              if (k == 2) board = board or (1L shl (r * 8 + c))
+              if (k == 0) unclear++
+             }
+            }
+            if (unclear > 8) return null
+
+            val bottom = top + 8f * cs
+            val y0 = (bottom + cs * 0.5f).toInt()
+            val y1 = min(hh - 1, (bottom + cs * 5f).toInt())
+            if (y1 - y0 < 10) return BlkFrame(board, listOf(null, null, null), left, top, cs)
+            val rw = w
+            val rh = y1 - y0
+            val px = IntArray(rw * rh)
+            bmp.getPixels(px, 0, rw, 0, y0, rw, rh)
+            val bg2 = px[(rh / 2) * rw + (w * 0.02f).toInt()]
+
+            val minX = IntArray(3) { Int.MAX_VALUE }
+            val maxX = IntArray(3) { -1 }
+            val minY = IntArray(3) { Int.MAX_VALUE }
+            val maxY = IntArray(3) { -1 }
+            var sy0 = 0
+            while (sy0 < rh) {
+             var sx0 = 0
+             while (sx0 < rw) {
+              if (dist(px[sy0 * rw + sx0], bg2) > 90) {
+               val k = min(2, (sx0 * 3) / rw)
+               if (sx0 < minX[k]) minX[k] = sx0
+               if (sx0 > maxX[k]) maxX[k] = sx0
+               if (sy0 < minY[k]) minY[k] = sy0
+               if (sy0 > maxY[k]) maxY[k] = sy0
+              }
+              sx0 += 2
+             }
+             sy0 += 2
+            }
+
+            val pcs = cs * 0.45f
+            val out = ArrayList<List<Pair<Int, Int>>?>()
+            for (k in 0..2) {
+             if (maxX[k] < 0) {
+              out.add(null)
+              continue
+             }
+             val bw = maxX[k] - minX[k] + 2
+             val bh = maxY[k] - minY[k] + 2
+             if (bw < pcs * 0.6f || bh < pcs * 0.6f) {
+              out.add(null)
+              continue
+             }
+             val cols = (bw / pcs).roundToInt().coerceIn(1, 5)
+             val rows = (bh / pcs).roundToInt().coerceIn(1, 5)
+             val cells = ArrayList<Pair<Int, Int>>()
+             for (r in 0 until rows) {
+              for (c in 0 until cols) {
+               val sx = (minX[k] + (c + 0.5f) * pcs).toInt().coerceIn(0, rw - 1)
+               val sy = (minY[k] + (r + 0.5f) * pcs).toInt().coerceIn(0, rh - 1)
+               if (dist(px[sy * rw + sx], bg2) > 90) cells.add(Pair(r, c))
+              }
+             }
+             if (cells.isEmpty()) {
+              out.add(null)
+             } else {
+              val mr = cells.minOf { it.first }
+              val mc = cells.minOf { it.second }
+              out.add(cells.map { Pair(it.first - mr, it.second - mc) })
+             }
+            }
+            return BlkFrame(board, out, left, top, cs)
+           }
+
+           private fun settle(b: Long): Pair<Long, Int> {
+            var clear = 0L
+            var n = 0
+            for (i in 0..7) {
+             if ((b and ROWS[i]) == ROWS[i]) {
+              clear = clear or ROWS[i]
+              n++
+             }
+             if ((b and COLS[i]) == COLS[i]) {
+              clear = clear or COLS[i]
+              n++
+             }
+            }
+            return Pair(b and clear.inv(), n)
+           }
+
+           private fun filled(b: Long, i: Int): Boolean = ((b ushr i) and 1L) != 0L
+
+           private fun ev(b: Long, lines: Int): Double {
+            val f = java.lang.Long.bitCount(b)
+            val th = java.lang.Long.bitCount((b xor (b ushr 1)) and NOT_COL7)
+            val tv = java.lang.Long.bitCount((b xor (b ushr 8)) and LOW56)
+            var iso = 0.0
+            for (i in 0..63) {
+             if (filled(b, i)) continue
+             val r = i / 8
+             val c = i % 8
+             var n = 0
+             if (r == 0 || filled(b, i - 8)) n++
+             if (r == 7 || filled(b, i + 8)) n++
+             if (c == 0 || filled(b, i - 1)) n++
+             if (c == 7 || filled(b, i + 1)) n++
+             if (n == 4) iso += 1.0 else if (n == 3) iso += 0.4
+            }
+            val combo = if (lines > 1) lines * lines * 12.0 else 0.0
+            return lines * 40.0 + combo - f - (th + tv) * 1.5 - iso * 9.0
+           }
+
+           private fun placements(sh: List<Pair<Int, Int>>): List<Triple<Int, Int, Long>> {
+            var mh = 0
+            var mw = 0
+            for (p in sh) {
+             mh = max(mh, p.first)
+             mw = max(mw, p.second)
+            }
+            val out = ArrayList<Triple<Int, Int, Long>>()
+            for (r in 0..(7 - mh)) {
+             for (c in 0..(7 - mw)) {
+              var m = 0L
+              for (p in sh) m = m or (1L shl ((r + p.first) * 8 + c + p.second))
+              out.add(Triple(r, c, m))
+             }
+            }
+            return out
+           }
+
+           private fun search(
+            b: Long, order: List<Int>, pl: Array<List<Triple<Int, Int, Long>>>,
+            i: Int, lines: Int, acc: List<BlkStep>
+           ): Res {
+            if (i == order.size) return Res(ev(b, lines), acc)
+            val slot = order[i]
+            val cands = ArrayList<Cand>()
+            for (t in pl[slot]) {
+             if ((b and t.third) != 0L) continue
+             val s = settle(b or t.third)
+             cands.add(Cand(t.first, t.second, t.third, s.first, s.second, ev(s.first, lines + s.second)))
+            }
+            if (cands.isEmpty()) return Res(ev(b, lines) - 1000.0 * (order.size - i), acc)
+            cands.sortByDescending { it.e }
+            var best: Res? = null
+            for (k in 0 until min(14, cands.size)) {
+             val cd = cands[k]
+             val res = search(cd.nb, order, pl, i + 1, lines + cd.n, acc + BlkStep(slot, cd.r, cd.c, cd.mask))
+             if (best == null || res.score > best.score) best = res
+            }
+            return best!!
+           }
+
+           private fun perms(a: List<Int>): List<List<Int>> {
+            if (a.size <= 1) return listOf(a)
+            val out = ArrayList<List<Int>>()
+            for (i in a.indices) {
+             val rest = a.filterIndexed { j, _ -> j != i }
+             for (p in perms(rest)) out.add(listOf(a[i]) + p)
+            }
+            return out
+           }
+
+           private fun solve(board: Long, pcs: List<List<Pair<Int, Int>>?>): List<BlkStep> {
+            val slots = ArrayList<Int>()
+            val pl = Array(3) { emptyList<Triple<Int, Int, Long>>() }
+            for (k in 0..2) {
+             val p = pcs[k]
+             if (p != null) {
+              slots.add(k)
+              pl[k] = placements(p)
+             }
+            }
+            if (slots.isEmpty()) return emptyList()
+            var best: Res? = null
+            for (o in perms(slots)) {
+             val r = search(board, o, pl, 0, 0, emptyList())
+             if (best == null || r.score > best.score) best = r
+            }
+            return best?.steps ?: emptyList()
+           }
+          }
+          CAMES_EOF
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -6215,14 +6785,20 @@ jobs:
           if build; then
             echo "BUILD PENUH BERHASIL"
           else
-            echo "=== Build penuh gagal. Coba lagi TANPA fitur foto (ML Kit) ==="
-            cp /tmp/PhotoIndexStub.kt app/src/main/java/id/cames/notch/PhotoIndex.kt
-            sed -i '/mlkit/d' app/build.gradle.kts
+            echo "=== Build penuh gagal. Coba lagi TANPA pembantu game blok ==="
+            cp /tmp/BlockStub.kt app/src/main/java/id/cames/notch/BlockHelper.kt
             if build; then
-              echo "CATATAN: APK dibuat TANPA fitur foto. Penyebab ada di fitur foto atau ML Kit."
+              echo "CATATAN: APK dibuat TANPA pembantu game blok. Penyebab ada di BlockHelper.kt, lihat pesan di atas."
             else
-              echo "=== Gagal juga tanpa fitur foto. Penyebab di bagian lain, lihat pesan di atas. ==="
-              exit 1
+              echo "=== Gagal juga. Coba lagi TANPA fitur foto (ML Kit) ==="
+              cp /tmp/PhotoIndexStub.kt app/src/main/java/id/cames/notch/PhotoIndex.kt
+              sed -i '/mlkit/d' app/build.gradle.kts
+              if build; then
+                echo "CATATAN: APK dibuat TANPA pembantu blok dan TANPA fitur foto."
+              else
+                echo "=== Gagal juga. Penyebab di bagian lain, lihat pesan di atas. ==="
+                exit 1
+              fi
             fi
           fi
 
