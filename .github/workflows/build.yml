@@ -102,6 +102,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
               <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
               <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -116,6 +117,12 @@ jobs:
                   <intent>
                       <action android:name="android.intent.action.MAIN" />
                       <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+
+              <queries>
+                  <intent>
+                      <action android:name="android.speech.RecognitionService" />
                   </intent>
               </queries>
 
@@ -761,6 +768,13 @@ jobs:
            private var st1: TextView? = null
            private var st2: TextView? = null
            private var density = 1f
+           private val C_BG = Color.parseColor("#0E0F14")
+           private val C_CARD = Color.parseColor("#1A1C25")
+           private val C_CARD2 = Color.parseColor("#232634")
+           private val C_LINE = Color.parseColor("#2E3242")
+           private val C_TEXT = Color.parseColor("#F2F3F8")
+           private val C_SUB = Color.parseColor("#9AA1B8")
+           private val C_HEAD = Color.parseColor("#8FA8FF")
            private var demo: DemoController? = null
            private var demoView: NotchView? = null
 
@@ -772,14 +786,29 @@ jobs:
             t.textSize = size
             t.setTextColor(color)
             if (bold) t.setTypeface(t.typeface, Typeface.BOLD)
-            t.setPadding(0, dp(6), 0, dp(2))
+            t.setPadding(dp(2), if (bold) dp(22) else dp(6), 0, dp(8))
             return t
+           }
+
+           private fun styleBtn(b: Button) {
+            val g = GradientDrawable()
+            g.setColor(C_CARD2)
+            g.cornerRadius = dp(14).toFloat()
+            g.setStroke(dp(1), C_LINE)
+            b.background = g
+            b.setTextColor(C_TEXT)
+            b.textSize = 14f
+            b.isAllCaps = false
+            b.setPadding(dp(14), dp(12), dp(14), dp(12))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, dp(4), 0, dp(4))
+            b.layoutParams = lp
            }
 
            private fun button(text: String, onClick: () -> Unit): Button {
             val b = Button(this)
             b.text = text
-            b.isAllCaps = false
+            styleBtn(b)
             b.setOnClickListener { onClick() }
             return b
            }
@@ -804,7 +833,16 @@ jobs:
             val sw = Switch(this)
             sw.text = text
             sw.isChecked = value
-            sw.setPadding(0, dp(6), 0, dp(6))
+            sw.setTextColor(C_TEXT)
+            sw.textSize = 14f
+            val g = GradientDrawable()
+            g.setColor(C_CARD)
+            g.cornerRadius = dp(14).toFloat()
+            sw.background = g
+            sw.setPadding(dp(14), dp(12), dp(14), dp(12))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, dp(4), 0, dp(4))
+            sw.layoutParams = lp
             sw.setOnCheckedChangeListener { _, checked -> onChange(checked) }
             return sw
            }
@@ -815,7 +853,7 @@ jobs:
            private fun gestureRow(slot: String, title: String): View {
             val names = Prefs.GESTURE_NAMES
             val b = Button(this)
-            b.isAllCaps = false
+            styleBtn(b)
             val refresh: () -> Unit = {
              b.text = title + ": " + names[Prefs.gesture(this, slot)]
             }
@@ -846,22 +884,51 @@ jobs:
             val list = Shortcuts.load(this)
             for (i in list.indices) {
              val sc = list[i]
-             val b = button((if (sc.on) "ON  " else "OFF  ") + sc.name + "\n" + Shortcuts.trigLabel(sc.trig) + ", " + sc.acts.size + " aksi") {
+             val card = LinearLayout(this)
+             card.orientation = LinearLayout.HORIZONTAL
+             card.gravity = Gravity.CENTER_VERTICAL
+             val cg = GradientDrawable()
+             cg.setColor(C_CARD)
+             cg.cornerRadius = dp(14).toFloat()
+             cg.setStroke(dp(1), C_LINE)
+             card.background = cg
+             card.setPadding(dp(14), dp(12), dp(10), dp(12))
+             val col = LinearLayout(this)
+             col.orientation = LinearLayout.VERTICAL
+             val t1 = TextView(this)
+             t1.text = sc.name
+             t1.textSize = 15f
+             t1.setTextColor(C_TEXT)
+             t1.setTypeface(t1.typeface, Typeface.BOLD)
+             val t2 = TextView(this)
+             t2.text = Shortcuts.trigLabel(sc.trig) + "  -  " + sc.acts.size + " aksi"
+             t2.textSize = 12f
+             t2.setTextColor(C_SUB)
+             col.addView(t1)
+             col.addView(t2)
+             card.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+             val sw = Switch(this)
+             sw.isChecked = sc.on
+             sw.setOnCheckedChangeListener { _, ch ->
+              sc.on = ch
+              Shortcuts.save(this, list)
+             }
+             card.addView(sw)
+             card.setOnClickListener {
               AlertDialog.Builder(this).setTitle(sc.name)
-               .setItems(arrayOf("Jalankan sekarang", "Nyalakan atau matikan", "Hapus")) { _, w ->
+               .setItems(arrayOf("Jalankan sekarang", "Hapus")) { _, w ->
                 if (w == 0) {
                  NotchController.runShortcut(sc)
-                } else if (w == 1) {
-                 sc.on = !sc.on
-                 Shortcuts.save(this, list)
                 } else {
                  list.removeAt(i)
                  Shortcuts.save(this, list)
+                 refreshShortcuts()
                 }
-                refreshShortcuts()
                }.show()
              }
-             box.addView(b)
+             val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+             clp.setMargins(0, dp(4), 0, dp(4))
+             box.addView(card, clp)
             }
            }
 
@@ -992,7 +1059,7 @@ jobs:
             box.setPadding(0, dp(8), 0, 0)
             val t = TextView(this)
             t.text = title + ": " + value
-            t.setTextColor(Color.parseColor("#222222"))
+            t.setTextColor(C_TEXT)
             val sb = SeekBar(this)
             sb.max = max - min
             sb.progress = value - min
@@ -1072,14 +1139,16 @@ jobs:
             super.onCreate(savedInstanceState)
             density = resources.displayMetrics.density
 
-            val dark = Color.parseColor("#111111")
-            val grey = Color.parseColor("#555555")
+            val dark = C_TEXT
+            val grey = C_SUB
 
             val root = LinearLayout(this)
             root.orientation = LinearLayout.VERTICAL
             root.setPadding(dp(20), dp(28), dp(20), dp(28))
             val sv = ScrollView(this)
             sv.addView(root)
+            sv.setBackgroundColor(C_BG)
+            window.statusBarColor = C_BG
             setContentView(sv)
 
             root.addView(label("CamesNotch", 28f, true, dark))
@@ -1210,16 +1279,21 @@ jobs:
             root.addView(featureRow("left", "Daftar notifikasi aktif", true))
             root.addView(featureRow("right", "Pengaturan cepat aktif", true))
             root.addView(featureRow("text", "Teks baca aktif", true))
-            root.addView(label("Atur gestur (kalau bentrok, otomatis bertukar)", 14f, true, Color.parseColor("#222222")))
+            root.addView(label("Atur gestur (kalau bentrok, otomatis bertukar)", 14f, true, C_HEAD))
             gestureRefresh.clear()
             root.addView(gestureRow("gl", "Tekan lama kiri"))
             root.addView(gestureRow("gr", "Tekan lama kanan"))
             root.addView(gestureRow("gd", "Geser bawah"))
+            root.addView(gestureRow("gt", "Ketuk notch kosong"))
+            root.addView(gestureRow("gdt", "Ketuk dua kali"))
             root.addView(featureRow("qr", "Pindai QR dan WiFi di kamera", true))
             root.addView(featureRow("topbar", "Top bar buatan (menutupi bar sistem)", false))
             root.addView(featureRow("ai", "Tanya AI aktif, pilih di Atur gestur", true))
             root.addView(button("Atur AI (kunci API dan daftar model)") { qwenDialog() })
-            root.addView(label("Shortcut ala iPhone", 14f, true, Color.parseColor("#222222")))
+            root.addView(button("Izinkan mikrofon (tanya AI pakai suara)") {
+             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 78)
+            })
+            root.addView(label("Shortcut ala iPhone", 14f, true, C_HEAD))
             root.addView(featureRow("sc", "Shortcut saya aktif (atur gesturnya di Atur gestur)", true))
             root.addView(button("Buat shortcut baru") { newShortcut() })
             val box = LinearLayout(this)
@@ -1227,7 +1301,7 @@ jobs:
             scBox = box
             root.addView(box)
             refreshShortcuts()
-            root.addView(label("Pembantu game blok (otomatis)", 14f, true, Color.parseColor("#222222")))
+            root.addView(label("Pembantu game blok (otomatis)", 14f, true, C_HEAD))
             root.addView(featureRow("block", "Bantu game blok otomatis saat game dibuka", false))
             root.addView(button("Pilih aplikasi game blok") {
              pickApp { pkg ->
@@ -1502,6 +1576,7 @@ jobs:
           import android.view.Display
           import android.view.Gravity
           import android.view.HapticFeedbackConstants
+          import android.view.KeyEvent
           import android.view.View
           import android.view.ViewGroup
           import android.view.WindowManager
@@ -1516,7 +1591,7 @@ jobs:
 
           object NotchController : NotchView.Host {
 
-           private enum class Exp { NONE, MUSIC, ACTS, NOTIFS, QUICK, INFO, TIMER, TEXT, PHOTOS, AI, SHORTS }
+           private enum class Exp { NONE, MUSIC, ACTS, NOTIFS, QUICK, INFO, TIMER, TEXT, PHOTOS, AI, SHORTS, MENU }
 
            private class CallInfo(
             val name: String,
@@ -1935,10 +2010,108 @@ jobs:
            private fun openAsk() {
             val c = a11y ?: return
             try {
-             val i = Intent(c, AskActivity::class.java)
-             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-             c.startActivity(i)
+             AskOverlay.show(c) { q -> ask(q) }
+            } catch (e: Throwable) {
+             try {
+              val i = Intent(c, AskActivity::class.java)
+              i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+              c.startActivity(i)
+             } catch (e2: Exception) {
+             }
+            }
+           }
+
+           private fun menuRows(): List<Row> {
+            val r = ArrayList<Row>()
+            r.add(Row("Tanya AI", "Ketik atau bicara, jawaban muncul di notch", PURPLE, id = "m:ai"))
+            r.add(Row("Pengaturan cepat", "Senter, volume, kecerahan", TEAL, id = "m:quick"))
+            r.add(Row("Notifikasi", "Daftar notifikasi terbaru", ORANGE, id = "m:notif"))
+            r.add(Row("Senter", if (torchOn) "Nyala, ketuk untuk mematikan" else "Ketuk untuk menyalakan", ORANGE, id = "m:torch"))
+            r.add(Row("Tangkap layar", "Ambil screenshot sekarang", TEAL, id = "m:shot"))
+            r.add(Row("Kunci layar", "Matikan layar", CORAL, id = "m:lock"))
+            r.add(Row("Timer", "Hitung mundur dan stopwatch", ORANGE, id = "m:timer"))
+            r.add(Row("Shortcut saya", "Jalankan shortcut", PURPLE, id = "m:sc"))
+            r.add(Row("Pencari foto", "Cari foto otomatis", TEAL, id = "m:photo"))
+            r.add(Row("Teks baca", "Teleprompter", CORAL, id = "m:text"))
+            r.add(Row("Bantu game blok", if (BlockHelper.running) "Nyala, ketuk untuk mematikan" else "Ketuk untuk menyalakan", PURPLE, id = "m:block"))
+            r.add(Row("Info", "Jam, baterai, dan lainnya", TEAL, id = "m:info"))
+            return r
+           }
+
+           private fun menuAct(k: String) {
+            val c = a11y ?: return
+            if (k == "ai") {
+             setExp(Exp.AI)
+             if (aiA.isEmpty() && !aiBusy) openAsk()
+            } else if (k == "quick") {
+             setExp(Exp.QUICK)
+            } else if (k == "notif") {
+             setExp(Exp.NOTIFS)
+            } else if (k == "torch") {
+             toggleTorch()
+             armCollapse()
+            } else if (k == "shot") {
+             onClose()
+             global(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT, 550L)
+            } else if (k == "lock") {
+             onClose()
+             global(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, 200L)
+            } else if (k == "timer") {
+             setExp(Exp.TIMER)
+            } else if (k == "sc") {
+             view?.resetScroll()
+             setExp(Exp.SHORTS)
+            } else if (k == "photo") {
+             openFeature(c, 3)
+            } else if (k == "text") {
+             setExp(Exp.TEXT)
+            } else if (k == "block") {
+             BlockHelper.toggleNow()
+             onClose()
+            } else if (k == "info") {
+             setExp(Exp.INFO)
+            }
+           }
+
+           private fun openExtra(c: Context, f: Int) {
+            if (f == 6) {
+             view?.resetScroll()
+             setExp(Exp.MENU)
+            } else if (f == 7) {
+             BlockHelper.toggleNow()
+            } else if (f == 8) {
+             toggleTorch()
+            } else if (f == 9) {
+             global(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT, 300L)
+            } else if (f == 10) {
+             lockNow()
+            }
+           }
+
+           private fun mediaKey(code: Int) {
+            val c = a11y ?: return
+            try {
+             val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+             am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
             } catch (e: Exception) {
+            }
+           }
+
+           private var lastMTitle = ""
+           private var lastMArtist = ""
+           private var lastMArt: Bitmap? = null
+           private var lastMTime = 0L
+
+           private fun snapMusic() {
+            val m = media ?: return
+            val md = m.metadata ?: return
+            val t = md.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
+            lastMTitle = t
+            lastMArtist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+            lastMArt = art(md)
+            if (m.playbackState?.state == PlaybackState.STATE_PLAYING || lastMTime == 0L) {
+             lastMTime = System.currentTimeMillis()
             }
            }
 
@@ -2107,6 +2280,7 @@ jobs:
              Exp.PHOTOS -> return UiState(Kind.PANEL_NOTIFS, rows = photoRows())
              Exp.AI -> return UiState(Kind.PANEL_NOTIFS, rows = aiRows())
              Exp.SHORTS -> return UiState(Kind.PANEL_NOTIFS, rows = shortRows())
+             Exp.MENU -> return UiState(Kind.PANEL_NOTIFS, rows = menuRows())
              Exp.QUICK -> return quickPanel()
              Exp.INFO -> return infoPanel()
              Exp.TIMER -> return timerPanel()
@@ -2145,17 +2319,18 @@ jobs:
             val m = media
             val cx0 = a11y
             val musicOk = cx0 == null || Prefs.on(cx0, "music")
-            if (musicOk && m != null && m.playbackState?.state == PlaybackState.STATE_PLAYING) {
-             val md = m.metadata
-             val bmp = if (md != null) art(md) else null
-             val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Musik"
-             val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
+            snapMusic()
+            val mPlaying = m != null && m.playbackState?.state == PlaybackState.STATE_PLAYING
+            val mGhost = !mPlaying && lastMTitle.isNotEmpty() && System.currentTimeMillis() - lastMTime < 1800000L
+            if (musicOk && (mPlaying || mGhost)) {
+             val bmp = lastMArt
+             val title = lastMTitle.ifEmpty { "Musik" }
              list.add(
               PAct(
                0,
                Mini(Mini.ART, bmp = bmp, color = CORAL),
-               Mini(Mini.BARS),
-               Row(title, artist, CORAL, bmp, "", "music")
+               if (mPlaying) Mini(Mini.BARS) else Mini(Mini.TEXT, "Jeda", color = CORAL),
+               Row(title, if (mPlaying) lastMArtist else "Jeda, ketuk untuk memutar", CORAL, bmp, "", "music")
               )
              )
             }
@@ -2204,9 +2379,10 @@ jobs:
              pos += ((SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * ps.playbackSpeed).toLong()
             }
             if (dur > 0L && pos > dur) pos = dur
-            val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Musik"
-            val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
-            val bmp = if (md != null) art(md) else null
+            snapMusic()
+            val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: lastMTitle.ifEmpty { "Musik" }
+            val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: lastMArtist
+            val bmp = if (md != null) art(md) else lastMArt
             return UiState(
              Kind.PANEL_MUSIC,
              title = title,
@@ -2870,7 +3046,7 @@ jobs:
             override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
              if (cameraId == torchId) {
               torchOn = enabled
-              if (exp == Exp.QUICK) render()
+              if (exp == Exp.QUICK || exp == Exp.MENU) render()
              }
             }
            }
@@ -2944,7 +3120,7 @@ jobs:
              if (cur.type == 0) setExp(Exp.MUSIC) else setExp(Exp.TIMER)
             } else {
              val c = a11y
-             if (c == null || Prefs.on(c, "info")) setExp(Exp.INFO)
+             if (c == null) setExp(Exp.INFO) else openFeature(c, Prefs.gesture(c, "gt"))
             }
            }
 
@@ -2956,7 +3132,8 @@ jobs:
              if (pendingTap) {
               pendingTap = false
               h.removeCallbacks(singleTapRun)
-              lockNow()
+              val dc = a11y
+              if (dc != null) openFeature(dc, Prefs.gesture(dc, "gdt")) else lockNow()
              } else {
               pendingTap = true
               h.postDelayed(singleTapRun, 260L)
@@ -2983,12 +3160,15 @@ jobs:
             } else if (f == 4) {
              if (Prefs.on(c, "ai")) {
               setExp(Exp.AI)
+              if (aiA.isEmpty() && !aiBusy) openAsk()
              }
             } else if (f == 5) {
              if (Prefs.on(c, "sc")) {
               view?.resetScroll()
               setExp(Exp.SHORTS)
              }
+            } else if (f >= 6) {
+             openExtra(c, f)
             } else {
              if (Prefs.on(c, "photo")) {
               photoCat = null
@@ -3251,12 +3431,19 @@ jobs:
            override fun onAction(id: String, frac: Float) {
             val m = media
             if (id == "prev") {
-             m?.transportControls?.skipToPrevious()
+             if (m != null) m.transportControls.skipToPrevious() else mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             } else if (id == "next") {
-             m?.transportControls?.skipToNext()
+             if (m != null) m.transportControls.skipToNext() else mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             } else if (id == "toggle") {
-             val tc = m?.transportControls
-             if (m?.playbackState?.state == PlaybackState.STATE_PLAYING) tc?.pause() else tc?.play()
+             val stt = m?.playbackState?.state
+             if (stt == PlaybackState.STATE_PLAYING) {
+              m?.transportControls?.pause()
+             } else if (m != null && stt == PlaybackState.STATE_PAUSED) {
+              m.transportControls.play()
+             } else {
+              mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+             }
+             h.postDelayed({ render() }, 700L)
             } else if (id == "seek") {
              val dur = m?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
              if (dur > 0L) m?.transportControls?.seekTo((dur * frac).toLong())
@@ -3288,6 +3475,9 @@ jobs:
              val pid = id.substring(3).toLongOrNull() ?: -1L
              if (pid >= 0L) openPhoto(pid)
              onClose()
+             return
+            } else if (id.startsWith("m:")) {
+             menuAct(id.substring(2))
              return
             } else if (id == "pnone" || id == "ax") {
              return
@@ -3542,8 +3732,8 @@ jobs:
            private val cur = FloatArray(4)
            private val vel = FloatArray(4)
            private val tgt = FloatArray(4)
-           private val kArr = floatArrayOf(330f, 270f, 400f, 380f)
-           private val cArr = floatArrayOf(28f, 26f, 30f, 12f)
+           private val kArr = floatArrayOf(390f, 320f, 400f, 430f)
+           private val cArr = floatArrayOf(23f, 20f, 30f, 8.5f)
 
            private val accCur = floatArrayOf(255f, 255f, 255f)
            private val accTgt = floatArrayOf(255f, 255f, 255f)
@@ -3786,11 +3976,11 @@ jobs:
                val wasPanel = isPanel(old)
                val nowPanel = isPanel(s)
                if (wasPanel && !nowPanel) {
-                vel[3] = 1.6f
+                vel[3] = 2.6f
                } else if (!wasPanel && nowPanel) {
-                vel[3] = -1.0f
+                vel[3] = -1.7f
                } else if (wasPanel && nowPanel) {
-                vel[3] = 0.6f
+                vel[3] = 1.1f
                }
               }
              }
@@ -3873,8 +4063,8 @@ jobs:
                cur[i] += vel[i] * h
               }
               if (i == 3) {
-               if (cur[3] > 0.2f) cur[3] = 0.2f
-               if (cur[3] < -0.2f) cur[3] = -0.2f
+               if (cur[3] > 0.3f) cur[3] = 0.3f
+               if (cur[3] < -0.3f) cur[3] = -0.3f
               }
               val small = i >= 2
               val eps = if (small) 0.003f else 0.35f
@@ -5209,14 +5399,16 @@ jobs:
             if (!l.contains(aiModel(c))) sp(c).edit().putString("ai_model", l[0]).apply()
            }
 
-           val GESTURE_NAMES: Array<String> = arrayOf("Daftar notifikasi", "Pengaturan cepat", "Teks baca", "Pencari foto", "Tanya AI", "Shortcut saya")
+           val GESTURE_NAMES: Array<String> = arrayOf("Daftar notifikasi", "Pengaturan cepat", "Teks baca", "Pencari foto", "Tanya AI", "Shortcut saya", "Menu (pilih dengan ketuk)", "Bantu game blok (nyala atau mati)", "Senter", "Tangkap layar", "Kunci layar")
 
-           private val GESTURE_SLOTS: Array<String> = arrayOf("gl", "gr", "gd")
+           private val GESTURE_SLOTS: Array<String> = arrayOf("gl", "gr", "gd", "gt", "gdt")
 
            fun gesture(c: Context, slot: String): Int {
             val def = when (slot) {
              "gl" -> 0
              "gr" -> 1
+             "gt" -> 6
+             "gdt" -> 10
              else -> 2
             }
             return sp(c).getInt("g_" + slot, def)
@@ -6284,16 +6476,30 @@ jobs:
            var gx = 0f
            var gy = 0f
            var csz = 0f
+           var hud = ""
 
            private val p = Paint(Paint.ANTI_ALIAS_FLAG)
            private val loc = IntArray(2)
            private val cols = intArrayOf(Color.rgb(255, 159, 10), Color.rgb(48, 209, 255), Color.rgb(255, 55, 140))
 
            override fun onDraw(c: Canvas) {
-            if (csz <= 0f) return
             getLocationOnScreen(loc)
             c.translate(-loc[0].toFloat(), -loc[1].toFloat())
             val d = resources.displayMetrics.density
+            if (hud.isNotEmpty()) {
+             p.style = Paint.Style.FILL
+             p.typeface = Typeface.DEFAULT_BOLD
+             p.textAlign = Paint.Align.CENTER
+             p.textSize = 13f * d
+             val tw = p.measureText(hud) + 28f * d
+             val cx = width / 2f
+             val y0 = 56f * d
+             p.color = Color.argb(200, 0, 0, 0)
+             c.drawRoundRect(RectF(cx - tw / 2f, y0, cx + tw / 2f, y0 + 30f * d), 15f * d, 15f * d, p)
+             p.color = Color.WHITE
+             c.drawText(hud, cx, y0 + 20f * d, p)
+            }
+            if (csz <= 0f) return
             val sw = max(3f * d, csz * 0.08f)
             for (k in steps.indices) {
              val s = steps[k]
@@ -6439,11 +6645,15 @@ jobs:
               }
 
               override fun onFailure(errorCode: Int) {
-               h.post { busy = false }
+               h.post {
+                busy = false
+                showOverlay(emptyList(), null, "Bantu blok: screenshot gagal (kode " + errorCode + ")")
+               }
               }
              })
             } catch (e: Throwable) {
              busy = false
+             showOverlay(emptyList(), null, "Bantu blok: screenshot tidak didukung")
             }
            }
 
@@ -6452,10 +6662,8 @@ jobs:
             if (f == null) {
              lastKey = ""
              stable = 0
-             if (shownKey.isNotEmpty()) {
-              shownKey = ""
-              hideOverlay()
-             }
+             shownKey = ""
+             showOverlay(emptyList(), null, "Bantu blok: papan game tidak terbaca")
              return
             }
             if (f.key == lastKey) {
@@ -6465,17 +6673,27 @@ jobs:
              stable = 1
              if (shownKey.isNotEmpty()) {
               shownKey = ""
-              hideOverlay()
+              showOverlay(emptyList(), null, "Bantu blok: membaca layar...")
              }
             }
             if (stable >= 2 && f.key != shownKey) {
              shownKey = f.key
+             val n = java.lang.Long.bitCount(f.board)
+             val any = f.pieces.any { it != null }
+             if (!any) {
+              showOverlay(emptyList(), null, "Bantu blok: blok pilihan tidak terbaca (papan " + n + " kotak)")
+              return
+             }
              val plan = solve(f.board, f.pieces)
-             if (plan.isEmpty()) hideOverlay() else showOverlay(plan, f)
+             if (plan.isEmpty()) {
+              showOverlay(emptyList(), null, "Bantu blok: tidak ada tempat untuk blok. Game over?")
+             } else {
+              showOverlay(plan, f, "Bantu blok: ikuti nomor 1, 2, 3")
+             }
             }
            }
 
-           private fun showOverlay(plan: List<BlkStep>, f: BlkFrame) {
+           private fun showOverlay(plan: List<BlkStep>, f: BlkFrame?, hud: String) {
             val s = svc ?: return
             var v = overlay
             if (v == null) {
@@ -6506,9 +6724,14 @@ jobs:
              v = nv
             }
             v.steps = plan
-            v.gx = f.left
-            v.gy = f.top
-            v.csz = f.cs
+            v.hud = hud
+            if (f != null) {
+             v.gx = f.left
+             v.gy = f.top
+             v.csz = f.cs
+            } else {
+             v.csz = 0f
+            }
             v.invalidate()
            }
 
@@ -6761,6 +6984,255 @@ jobs:
           }
           CAMES_EOF
 
+          cat > 'app/src/main/java/id/cames/notch/AskOverlay.kt' <<'CAMES_EOF'
+          package id.cames.notch
+
+          import android.Manifest
+          import android.accessibilityservice.AccessibilityService
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Bundle
+          import android.speech.RecognitionListener
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
+          import android.text.InputType
+          import android.view.Gravity
+          import android.view.KeyEvent
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.WindowManager
+          import android.view.inputmethod.EditorInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+
+          class AskRoot(ctx: Context, val onBack: () -> Unit) : FrameLayout(ctx) {
+           override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+            if (e.keyCode == KeyEvent.KEYCODE_BACK) {
+             if (e.action == KeyEvent.ACTION_UP) onBack()
+             return true
+            }
+            return super.dispatchKeyEvent(e)
+           }
+          }
+
+          object AskOverlay {
+
+           private var root: AskRoot? = null
+           private var wm: WindowManager? = null
+           private var sr: SpeechRecognizer? = null
+
+           fun hide() {
+            try {
+             sr?.destroy()
+            } catch (e: Exception) {
+            }
+            sr = null
+            val r = root
+            if (r != null) {
+             try {
+              wm?.removeView(r)
+             } catch (e: Exception) {
+             }
+            }
+            root = null
+           }
+
+           private fun pill(color: Int, d: Float): GradientDrawable {
+            val g = GradientDrawable()
+            g.setColor(color)
+            g.cornerRadius = 22f * d
+            return g
+           }
+
+           private fun btn(s: Context, text: String, color: Int, d: Float): TextView {
+            val t = TextView(s)
+            t.text = text
+            t.textSize = 14f
+            t.setTextColor(Color.WHITE)
+            t.setTypeface(t.typeface, Typeface.BOLD)
+            t.gravity = Gravity.CENTER
+            t.background = pill(color, d)
+            t.setPadding((18f * d).toInt(), (10f * d).toInt(), (18f * d).toInt(), (10f * d).toInt())
+            return t
+           }
+
+           fun show(s: AccessibilityService, onSend: (String) -> Unit) {
+            if (root != null) return
+            val d = s.resources.displayMetrics.density
+            val r = AskRoot(s) { hide() }
+            r.setBackgroundColor(Color.argb(120, 0, 0, 0))
+            r.setOnClickListener { hide() }
+
+            val bar = LinearLayout(s)
+            bar.orientation = LinearLayout.VERTICAL
+            val bg = GradientDrawable()
+            bg.setColor(Color.parseColor("#1C1C24"))
+            bg.cornerRadius = 26f * d
+            bar.background = bg
+            bar.setPadding((16f * d).toInt(), (14f * d).toInt(), (16f * d).toInt(), (14f * d).toInt())
+            bar.setOnClickListener { }
+
+            val title = TextView(s)
+            title.text = "Tanya AI"
+            title.textSize = 13f
+            title.setTextColor(Color.parseColor("#BF5AF2"))
+            title.setTypeface(title.typeface, Typeface.BOLD)
+            bar.addView(title)
+
+            val input = EditText(s)
+            input.hint = "Tanya apa saja..."
+            input.setHintTextColor(Color.parseColor("#7A7A88"))
+            input.setTextColor(Color.WHITE)
+            input.textSize = 16f
+            input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            input.imeOptions = EditorInfo.IME_ACTION_SEND
+            input.setSingleLine(true)
+            input.background = null
+            input.setPadding(0, (10f * d).toInt(), 0, (10f * d).toInt())
+            bar.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+            val row = LinearLayout(s)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.END
+            val mic = btn(s, "Suara", Color.parseColor("#2E2E3A"), d)
+            val send = btn(s, "Kirim", Color.parseColor("#7C4DFF"), d)
+            val lp1 = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp1.rightMargin = (10f * d).toInt()
+            row.addView(mic, lp1)
+            row.addView(send)
+            bar.addView(row)
+
+            fun doSend() {
+             val q = input.text.toString().trim()
+             if (q.isNotEmpty()) {
+              hide()
+              onSend(q)
+             }
+            }
+            send.setOnClickListener { doSend() }
+            input.setOnEditorActionListener { _, id, _ ->
+             if (id == EditorInfo.IME_ACTION_SEND) {
+              doSend()
+              true
+             } else {
+              false
+             }
+            }
+            mic.setOnClickListener { voice(s, onSend) }
+
+            val blp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            blp.gravity = Gravity.TOP
+            blp.leftMargin = (14f * d).toInt()
+            blp.rightMargin = (14f * d).toInt()
+            blp.topMargin = (64f * d).toInt()
+            r.addView(bar, blp)
+
+            val m = s.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val lp = WindowManager.LayoutParams(
+             WindowManager.LayoutParams.MATCH_PARENT,
+             WindowManager.LayoutParams.MATCH_PARENT,
+             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+             PixelFormat.TRANSLUCENT
+            )
+            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            m.addView(r, lp)
+            root = r
+            wm = m
+            input.postDelayed({
+             input.requestFocus()
+             try {
+              val imm = s.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+              imm.showSoftInput(input, 0)
+             } catch (e: Exception) {
+             }
+            }, 250L)
+           }
+
+           private fun voice(s: AccessibilityService, onSend: (String) -> Unit) {
+            if (s.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+             Toast.makeText(s, "Buka app CamesNotch lalu tekan Izinkan mikrofon.", Toast.LENGTH_LONG).show()
+             return
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(s)) {
+             Toast.makeText(s, "Pengenal suara tidak tersedia di HP ini.", Toast.LENGTH_LONG).show()
+             return
+            }
+            try {
+             sr?.destroy()
+            } catch (e: Exception) {
+            }
+            val rec = SpeechRecognizer.createSpeechRecognizer(s)
+            sr = rec
+            rec.setRecognitionListener(object : RecognitionListener {
+             override fun onReadyForSpeech(params: Bundle?) {
+              Toast.makeText(s, "Silakan bicara...", Toast.LENGTH_SHORT).show()
+             }
+
+             override fun onBeginningOfSpeech() {
+             }
+
+             override fun onRmsChanged(rmsdB: Float) {
+             }
+
+             override fun onBufferReceived(buffer: ByteArray?) {
+             }
+
+             override fun onEndOfSpeech() {
+             }
+
+             override fun onError(error: Int) {
+              Toast.makeText(s, "Suara tidak terdengar, coba lagi.", Toast.LENGTH_SHORT).show()
+             }
+
+             override fun onResults(results: Bundle?) {
+              val l = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+              if (l != null && l.isNotEmpty()) {
+               val q = l[0]
+               hide()
+               onSend(q)
+              }
+             }
+
+             override fun onPartialResults(partialResults: Bundle?) {
+             }
+
+             override fun onEvent(eventType: Int, params: Bundle?) {
+             }
+            })
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            rec.startListening(i)
+           }
+          }
+          CAMES_EOF
+
+          cat > '/tmp/AskStub.kt' <<'CAMES_EOF'
+          package id.cames.notch
+
+          import android.accessibilityservice.AccessibilityService
+
+          object AskOverlay {
+
+           fun hide() {
+           }
+
+           fun show(s: AccessibilityService, onSend: (String) -> Unit) {
+            throw IllegalStateException("tidak tersedia")
+           }
+          }
+          CAMES_EOF
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -6787,6 +7259,7 @@ jobs:
           else
             echo "=== Build penuh gagal. Coba lagi TANPA pembantu game blok ==="
             cp /tmp/BlockStub.kt app/src/main/java/id/cames/notch/BlockHelper.kt
+            cp /tmp/AskStub.kt app/src/main/java/id/cames/notch/AskOverlay.kt
             if build; then
               echo "CATATAN: APK dibuat TANPA pembantu game blok. Penyebab ada di BlockHelper.kt, lihat pesan di atas."
             else
